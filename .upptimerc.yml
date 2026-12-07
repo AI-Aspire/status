@@ -1,31 +1,40 @@
-# Change these first
-owner: upptime # Your GitHub organization or username, where this repository lives
-repo: upptime # The name of this repository
+# AI Aspire public status page (Linear AIAP-537). Upptime checks each public endpoint every
+# 5 minutes from GitHub Actions, outside AWS, and opens an issue for every outage, which is
+# the incident history kept for SOC 2. It shows measured uptime only: no SLA is promised here.
+owner: AI-Aspire
+repo: status
 
 sites:
-  - name: Google
-    url: https://www.google.com
-  - name: Wikipedia
-    url: https://en.wikipedia.org
-  - name: Hacker News
-    url: https://news.ycombinator.com
-  - name: Secret Site
-    url: $SECRET_SITE
+  - name: Platform sign-in
+    url: https://platform.aiaspire.ai/health/ready
+  - name: Identity
+    url: https://auth.platform.aiaspire.ai/realms/platform-prod/.well-known/openid-configuration
+  - name: Learning Studio
+    url: https://platform.aiaspire.ai/learning/
+  - name: Voice assessments
+    url: https://platform.aiaspire.ai/voice/healthz
+  # The Labs relay has no public health route yet; any path under /labs/v1/ that it doesn't
+  # know returns its own JSON 404, which proves the relay is reachable (the load balancer's
+  # own 404 has no body). Replace with /labs/v1/healthz once the broker serves one.
+  - name: Labs
+    url: https://labs.platform.aiaspire.ai/labs/v1/health
+    expectedStatusCodes:
+      - 404
+    __dangerous__body_down_if_text_missing: '"error":"not found"'
 
 status-website:
-  # Add your custom domain name, or remove the `cname` line if you don't have a domain
-  # Uncomment the `baseUrl` line if you don't have a custom domain and add your repo name there
-  cname: demo.upptime.js.org
-  # baseUrl: /your-repo-name
-  logoUrl: https://raw.githubusercontent.com/upptime/upptime.js.org/master/static/img/icon.svg
-  name: Upptime
-  introTitle: "**Upptime** is the open-source uptime monitor and status page, powered entirely by GitHub."
-  introMessage: This is a sample status page which uses **real-time** data from our [GitHub repository](https://github.com/upptime/upptime). No server required — just GitHub Actions, Issues, and Pages. [**Get your own for free**](https://github.com/upptime/upptime)
+  # Until status.aiaspire.ai has a CNAME at GoDaddy, the page is served from the repo path.
+  # Then: remove baseUrl and set `cname: status.aiaspire.ai`.
+  baseUrl: /status
+  logoUrl: https://platform.aiaspire.ai/brand/ai-aspire-logo.png
+  name: AI Aspire status
+  introTitle: "**AI Aspire** service status"
+  introMessage: Live availability and response time of the AI Aspire platform, measured every 5 minutes from outside our cloud. Incidents are listed below as they happen.
   navbar:
     - title: Status
       href: /
-    - title: GitHub
-      href: https://github.com/$OWNER/$REPO
+    - title: AI Aspire
+      href: https://aiaspire.ai
 
-# Upptime also supports notifications, assigning issues, and more
-# See https://upptime.js.org/docs/configuration
+i18n:
+  footer: ""
