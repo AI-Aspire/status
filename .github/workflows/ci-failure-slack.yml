@@ -1,0 +1,91 @@
+# Posts Upptime workflow failures (and recoveries) to Slack with the error lines.
+#
+# Kept in its own file: Upptime regenerates its own workflow files from the
+# template, but leaves other files in .github/workflows alone.
+#
+# Alerts only on a change of state per workflow: first failure after a success,
+# and the first success after a failure. A workflow that keeps failing every
+# 5 minutes posts once, not every run.
+#
+# Needs the repository secret NOTIFICATION_SLACK_WEBHOOK_URL (a Slack incoming
+# webhook). The same secret drives Upptime's own site down/up messages.
+
+name: CI failure to Slack
+on:
+  workflow_run:
+    workflows:
+      - Uptime CI
+      - Response Time CI
+      - Graphs CI
+      - Static Site CI
+      - Setup CI
+      - Summary CI
+      - Updates CI
+      - Update Template CI
+    types: [completed]
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: ci-failure-slack-${{ github.event.workflow_run.workflow_id }}
+  cancel-in-progress: false
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    if: ${{ github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'success' }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SLACK_WEBHOOK_URL: ${{ secrets.NOTIFICATION_SLACK_WEBHOOK_URL }}
+      REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      RUN_URL: ${{ github.event.workflow_run.html_url }}
+      WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
+      WORKFLOW_NAME: ${{ github.event.workflow_run.name }}
+      CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+      BRANCH: ${{ github.event.workflow_run.head_branch }}
+      EVENT: ${{ github.event.workflow_run.event }}
+    steps:
+      - name: Decide whether the state changed
+        id: state
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Previous completed run of the same workflow, ignoring cancelled/skipped.
+          prev=$(gh api "repos/$REPO/actions/workflows/$WORKFLOW_ID/runs?status=completed&per_page=20" \
+            --jq "[.workflow_runs[] | select(.id < $RUN_ID) | select(.conclusion == \"success\" or .conclusion == \"failure\")][0].conclusion // \"none\"")
+          echo "previous=$prev current=$CONCLUSION"
+          send=false
+          if [ "$CONCLUSION" = failure ] && [ "$prev" != failure ]; then send=true; fi
+          if [ "$CONCLUSION" = success ] && [ "$prev" = failure ]; then send=true; fi
+          echo "send=$send" >> "$GITHUB_OUTPUT"
+
+      - name: Post to Slack
+        if: ${{ steps.state.outputs.send == 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${SLACK_WEBHOOK_URL:-}" ]; then
+            echo "::warning::NOTIFICATION_SLACK_WEBHOOK_URL is not set; not posting."
+            exit 0
+          fi
+          if [ "$CONCLUSION" = failure ]; then
+            # Failed job and step names, then the last error lines of the failed steps.
+            steps=$(gh api "repos/$REPO/actions/runs/$RUN_ID/jobs" \
+              --jq '[.jobs[] | select(.conclusion=="failure") | .name + " → " + ([.steps[] | select(.conclusion=="failure") | .name] | join(", "))] | join("\n")')
+            log=$(gh run view "$RUN_ID" -R "$REPO" --log-failed 2>/dev/null \
+              | cut -f3- \
+              | sed -E 's/^[0-9T:.-]+Z //' \
+              | grep -iE 'error|fatal|denied|failed|exception|timed out' \
+              | grep -v '^\s*at ' \
+              | tail -n 15 || true)
+            [ -n "$log" ] || log="(no error lines found; open the run for the full log)"
+            log=${log:0:2500}
+            text=$(printf ':red_circle: *%s failed* on `%s` (%s)\n<%s|Open run>\n*Failed:* %s\n```%s```' \
+              "$WORKFLOW_NAME" "$BRANCH" "$EVENT" "$RUN_URL" "${steps:-unknown}" "$log")
+          else
+            text=$(printf ':large_green_circle: *%s recovered* on `%s`\n<%s|Open run>' \
+              "$WORKFLOW_NAME" "$BRANCH" "$RUN_URL")
+          fi
+          jq -n --arg text "$text" '{text: $text}' \
+            | curl -sS --fail -X POST -H 'Content-Type: application/json' --data @- "$SLACK_WEBHOOK_URL" >/dev/null
+          echo "Posted to Slack."
