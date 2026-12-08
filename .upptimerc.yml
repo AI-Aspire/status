@@ -23,9 +23,8 @@ sites:
     __dangerous__body_down_if_text_missing: '"error":"not found"'
 
 status-website:
-  # Until status.aiaspire.ai has a CNAME at GoDaddy, the page is served from the repo path.
-  # Then: remove baseUrl and set `cname: status.aiaspire.ai`.
-  baseUrl: /status
+  # Served at status.aiaspire.ai (GoDaddy CNAME status -> ai-aspire.github.io).
+  cname: status.aiaspire.ai
   logoUrl: https://platform.aiaspire.ai/brand/ai-aspire-logo.png
   name: AI Aspire status
   introTitle: "**AI Aspire** service status"
