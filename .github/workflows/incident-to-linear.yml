@@ -45,7 +45,7 @@ jobs:
 
           gql() {  # gql <query> <variables-json>
             jq -n --arg q "$1" --argjson v "$2" '{query: $q, variables: $v}' \
-              | curl -sS --fail -X POST https://api.linear.app/graphql \
+              | curl -sS --fail-with-body -X POST https://api.linear.app/graphql \
                   -H "Authorization: $LINEAR_API_KEY" -H 'Content-Type: application/json' --data @-
           }
 
