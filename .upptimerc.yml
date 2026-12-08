@@ -1,6 +1,7 @@
 # AI Aspire public status page (Linear AIAP-537). Upptime checks each public endpoint every
 # 5 minutes from GitHub Actions, outside AWS, and opens an issue for every outage, which is
-# the incident history kept for SOC 2. It shows measured uptime only: no SLA is promised here.
+# the incident history kept for SOC 2 (each outage also opens a Linear ticket: see
+# .github/workflows/incident-to-linear.yml). It shows measured uptime only: no SLA is promised here.
 owner: AI-Aspire
 repo: status
 

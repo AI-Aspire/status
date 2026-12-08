@@ -1,0 +1,90 @@
+# Turns each status-page outage into a Linear ticket (team AIAP).
+#
+# Upptime records outages as GitHub issues labelled "status" — they drive the incident
+# history shown on status.aiaspire.ai, so they stay, but nobody works from them.
+# Work happens in Linear:
+#   outage starts  -> Linear ticket created (Urgent, Bug, Parent platform), linked to the outage
+#   outage ends    -> comment on the ticket with the downtime; ticket stays open for triage
+#   down again     -> comment on the same ticket
+#
+# Needs the repository secret LINEAR_API_KEY (a Linear personal API key).
+# Kept in its own file so Upptime template updates don't overwrite it.
+
+name: Incident to Linear
+on:
+  issues:
+    types: [opened, closed, reopened]
+permissions:
+  contents: read
+concurrency:
+  group: incident-to-linear-${{ github.event.issue.number }}
+  cancel-in-progress: false
+jobs:
+  linear:
+    runs-on: ubuntu-latest
+    if: ${{ contains(github.event.issue.labels.*.name, 'status') }}
+    env:
+      LINEAR_API_KEY: ${{ secrets.LINEAR_API_KEY }}
+      TEAM_ID: 9036552d-4a32-4cb1-9d11-b79af6892d46        # AIAP
+      LABEL_IDS: '["a78f60e1-1c4e-4259-b616-bf5b47deeaec","8eb391d6-dd26-4598-a172-3b366560cfea"]'  # Bug, Parent platform
+      ACTION: ${{ github.event.action }}
+      ISSUE_URL: ${{ github.event.issue.html_url }}
+      ISSUE_TITLE: ${{ github.event.issue.title }}
+      ISSUE_BODY: ${{ github.event.issue.body }}
+      OPENED_AT: ${{ github.event.issue.created_at }}
+      CLOSED_AT: ${{ github.event.issue.closed_at }}
+    steps:
+      - name: Sync to Linear
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${LINEAR_API_KEY:-}" ]; then
+            echo "::warning::LINEAR_API_KEY is not set; no Linear ticket."
+            exit 0
+          fi
+
+          gql() {  # gql <query> <variables-json>
+            jq -n --arg q "$1" --argjson v "$2" '{query: $q, variables: $v}' \
+              | curl -sS --fail -X POST https://api.linear.app/graphql \
+                  -H "Authorization: $LINEAR_API_KEY" -H 'Content-Type: application/json' --data @-
+          }
+
+          # The Linear ticket for this outage, found through its link to the GitHub record.
+          find_ticket() {
+            gql 'query($url: String!) { attachmentsForURL(url: $url) { nodes { issue { id identifier } } } }' \
+              "$(jq -n --arg url "$ISSUE_URL" '{url: $url}')" \
+              | jq -r '.data.attachmentsForURL.nodes[0].issue.id // empty'
+          }
+
+          comment() {
+            gql 'mutation($id: String!, $body: String!) { commentCreate(input: {issueId: $id, body: $body}) { success } }' \
+              "$(jq -n --arg id "$1" --arg body "$2" '{id: $id, body: $body}')" >/dev/null
+          }
+
+          title="${ISSUE_TITLE#🛑 }"
+          case "$ACTION" in
+            opened)
+              if [ -n "$(find_ticket)" ]; then echo "Ticket already exists."; exit 0; fi
+              desc=$(printf 'The public status page detected an outage at %s.\n\n**What the check saw**\n%s\n\n- Status page: https://status.aiaspire.ai\n- Outage record (drives the status page history): %s\n\nA comment is added here when the check sees the service back up. This ticket stays open for triage and follow-up.' \
+                "$OPENED_AT" "$ISSUE_BODY" "$ISSUE_URL")
+              vars=$(jq -n --arg team "$TEAM_ID" --arg title "Outage: $title" --arg desc "$desc" --argjson labels "$LABEL_IDS" \
+                '{input: {teamId: $team, title: $title, description: $desc, priority: 1, labelIds: $labels}}')
+              res=$(gql 'mutation($input: IssueCreateInput!) { issueCreate(input: $input) { issue { id identifier url } } }' "$vars")
+              id=$(jq -r '.data.issueCreate.issue.id // empty' <<<"$res")
+              [ -n "$id" ] || { echo "Linear create failed: $res"; exit 1; }
+              gql 'mutation($id: String!, $url: String!) { attachmentLinkURL(issueId: $id, url: $url, title: "Status page outage record") { success } }' \
+                "$(jq -n --arg id "$id" --arg url "$ISSUE_URL" '{id: $id, url: $url}')" >/dev/null
+              echo "Created $(jq -r '.data.issueCreate.issue.identifier + " " + .data.issueCreate.issue.url' <<<"$res")"
+              ;;
+            closed)
+              id=$(find_ticket); [ -n "$id" ] || { echo "No Linear ticket for $ISSUE_URL"; exit 0; }
+              mins=$(( ( $(date -d "$CLOSED_AT" +%s) - $(date -d "$OPENED_AT" +%s) ) / 60 ))
+              comment "$id" "$(printf ':white_check_mark: Back up at %s, after about %s min down (as seen by the status page check, which runs every 5–15 min).' "$CLOSED_AT" "$mins")"
+              echo "Commented recovery."
+              ;;
+            reopened)
+              id=$(find_ticket); [ -n "$id" ] || { echo "No Linear ticket for $ISSUE_URL"; exit 0; }
+              comment "$id" "$(printf ':red_circle: Down again at %s.' "$(date -u +%Y-%m-%dT%H:%M:%SZ)")"
+              echo "Commented re-outage."
+              ;;
+          esac
