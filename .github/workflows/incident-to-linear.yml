@@ -43,10 +43,17 @@ jobs:
             exit 0
           fi
 
-          gql() {  # gql <query> <variables-json>
-            jq -n --arg q "$1" --argjson v "$2" '{query: $q, variables: $v}' \
-              | curl -sS --fail-with-body -X POST https://api.linear.app/graphql \
-                  -H "Authorization: $LINEAR_API_KEY" -H 'Content-Type: application/json' --data @-
+          gql() {  # gql <query> <variables-json>; prints Linear's reply, and its errors to the log
+            local body code
+            body=$(jq -n --arg q "$1" --argjson v "$2" '{query: $q, variables: $v}' \
+              | curl -sS -X POST https://api.linear.app/graphql -w '\n%{http_code}' \
+                  -H "Authorization: $LINEAR_API_KEY" -H 'Content-Type: application/json' --data @-)
+            code=${body##*$'\n'}; body=${body%$'\n'*}
+            if [ "$code" != 200 ] || jq -e '.errors' <<<"$body" >/dev/null 2>&1; then
+              echo "::error::Linear API HTTP $code: $(jq -c '[.errors[]?.message]' <<<"$body" 2>/dev/null || echo "$body" | head -c 500)" >&2
+              return 1
+            fi
+            printf '%s' "$body"
           }
 
           # The Linear ticket for this outage, found through its link to the GitHub record.
