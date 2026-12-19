@@ -1,7 +1,7 @@
 url: https://auth.platform.aiaspire.ai/realms/platform-prod/.well-known/openid-configuration
 status: up
 code: 200
-responseTime: 167
-lastUpdated: 2026-12-18T01:52:03.979Z
+responseTime: 281
+lastUpdated: 2026-12-19T01:47:35.011Z
 startTime: 2026-12-08T08:12:01.538Z
 generator: Upptime <https://github.com/upptime/upptime>
